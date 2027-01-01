@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Social Media Studio · omnipost-engine</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("theme");
+        var theme = saved === "dark" || saved === "light"
+          ? saved
+          : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">OS</div>
+      <div>
+        <h1>Social Media Studio</h1>
+        <p class="subtitle">omnipost-engine · constrained variants · durable idempotent scheduler</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="themeToggleBtn" class="btn btn-ghost" type="button" aria-label="Toggle dark mode">Dark mode</button>
+      <button id="runWorkerBtn" class="btn btn-secondary">Run Worker Tick</button>
+      <a href="/docs" target="_blank" rel="noopener" class="btn btn-ghost">API Docs</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-label">Stored Posts</span>
+        <strong id="statPosts">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Approved Variants</span>
+        <strong id="statApproved">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Scheduled / Published</span>
+        <strong id="statSlots">0 / 0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Deduped Retries</span>
+        <strong id="statDeduped">0</strong>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Active Adapter Routing</h2>
+        <span class="muted">Swap via <code>PLATFORM_ADAPTER_*</code> in <code>.env</code> — zero business logic changes</span>
+      </div>
+      <div id="adapterMap" class="adapter-grid"></div>
+    </section>
+
+    <div class="two-col">
+      <section class="card">
+        <div class="card-head">
+          <h2>1 · Ingest Blog Post</h2>
+          <span class="muted">Single source of truth</span>
+        </div>
+        <div class="tabs">
+          <button class="tab active" data-tab="markdown">Paste Markdown</button>
+          <button class="tab" data-tab="url">Fetch URL</button>
+        </div>
+        <form id="ingestForm">
+          <label class="field">
+            <span>Title (optional)</span>
+            <input id="postTitle" type="text" placeholder="Auto-detected from # heading or <title>" />
+          </label>
+          <div id="markdownPane">
+            <label class="field">
+              <span>Markdown Content</span>
+              <textarea id="postMarkdown" rows="6" placeholder="# Shipping Reliable Workers&#10;&#10;Idempotency keys prevent duplicate posts after network timeouts..."></textarea>
+            </label>
+          </div>
+          <div id="urlPane" class="hidden">
+            <label class="field">
+              <span>Public Blog Post URL</span>
+              <input id="postUrl" type="url" placeholder="https://example.com/blog/idempotent-workers" />
+            </label>
+          </div>
+          <button type="submit" class="btn btn-primary">Ingest Post</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>2 · Test Manual Variant / Constraint Check</h2>
+          <span class="muted">Bad variants are blocked before review</span>
+        </div>
+        <form id="manualVariantForm">
+          <div class="row">
+            <label class="field">
+              <span>Source Post</span>
+              <select id="manualPostSelect"></select>
+            </label>
+            <label class="field">
+              <span>Platform</span>
+              <select id="manualPlatform">
+                <option value="x">x (max 280, 1–2 tags)</option>
+                <option value="linkedin">linkedin (max 1300, 2–5 tags)</option>
+                <option value="telegram">telegram (max 4096, 1–4 tags)</option>
+                <option value="discord">discord (max 2000, 0–3 tags)</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Body</span>
+            <textarea id="manualBody" rows="3" placeholder="Try adding 'BUY NOW!!' or too many hashtags to verify blocking."></textarea>
+          </label>
+          <label class="field">
+            <span>Hashtags (comma-separated)</span>
+            <input id="manualTags" type="text" placeholder="#Backend, #Architecture" />
+          </label>
+          <button type="submit" class="btn btn-secondary">Validate &amp; Save Draft</button>
+        </form>
+        <div id="validationFeedback" class="error-box hidden"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Stored Source Posts</h2>
+        <span class="muted">Generate platform variants strictly from stored posts</span>
+      </div>
+      <div id="postsList" class="stack"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>3 · Review Workflow</h2>
+        <div class="filter-row">
+          <select id="variantStatusFilter">
+            <option value="">All statuses</option>
+            <option value="draft">draft</option>
+            <option value="approved">approved</option>
+            <option value="rejected">rejected</option>
+            <option value="published">published</option>
+          </select>
+        </div>
+      </div>
+      <div id="variantsList" class="stack"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>4 · Scheduled Slots (Durable Queue)</h2>
+        <span class="muted">One variant + slot = one post, always</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Slot</th>
+              <th>Variant / Platform</th>
+              <th>Scheduled For (UTC)</th>
+              <th>Status</th>
+              <th>Attempts</th>
+              <th>Idempotency Key</th>
+              <th>Link / Action</th>
+            </tr>
+          </thead>
+          <tbody id="slotsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>5 · Publish History</h2>
+        <span class="muted">Every attempt, retry, and deduplicated skip</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Slot</th>
+              <th>Adapter</th>
+              <th>Attempt #</th>
+              <th>Outcome</th>
+              <th>Worker</th>
+              <th>Details / Link</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Mock Adapter Previews</h2>
+        <span class="muted">Local records for <code>mock_x</code> and <code>mock_linkedin</code></span>
+      </div>
+      <div id="mockList" class="mock-grid"></div>
+    </section>
+  </main>
+
+  <dialog id="editDialog" class="dialog">
+    <form id="editForm" method="dialog">
+      <h3>Edit Variant <span id="editVariantLabel"></span></h3>
+      <label class="field">
+        <span>Body</span>
+        <textarea id="editBody" rows="5"></textarea>
+      </label>
+      <label class="field">
+        <span>Hashtags (comma-separated)</span>
+        <input id="editTags" type="text" />
+      </label>
+      <p class="muted small">Editing resets approved variants back to <code>draft</code> and re-runs constraint validation.</p>
+      <div id="editError" class="error-box hidden"></div>
+      <div class="dialog-actions">
+        <button type="button" id="cancelEditBtn" class="btn btn-ghost">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
